@@ -255,9 +255,18 @@ class Tracker(QWidget):
             self.window.close()
         elif not self.window or time.monotonic() - self.window.closed_at > 0.3:
             # the grace period keeps a tray click from closing (focus loss) and instantly reopening
-            self.window = JobsWindow(self, QCursor.pos())
+            self.window = JobsWindow(self, self.popup_anchor())
             self.window.show()
             self.window.activateWindow()
+
+    def popup_anchor(self):
+        r = self.tray.geometry()
+        if not r.isEmpty():
+            return r.center()
+        # ponytail: SNI reports no icon geometry and Xwayland can't see the Wayland
+        # cursor, so assume the tray sits at the work area's bottom-right corner —
+        # true for standard panels; revisit if a top/left panel layout ever matters
+        return QApplication.primaryScreen().availableGeometry().bottomRight()
 
     def refresh_tray(self):
         if not self.active:
