@@ -62,12 +62,19 @@ if "--selftest" in sys.argv:
     sys.exit(0)
 
 
-from PySide6.QtCore import QLockFile, QSettings, Qt, QTimer, Slot, SLOT
+import os
+
+if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+    # ponytail: Wayland ignores client-side window positioning; run via Xwayland
+    # so the popup can anchor to the tray icon. Theming/SNI tray are unaffected.
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+from PySide6.QtCore import QEvent, QLockFile, QSettings, Qt, QTimer, Slot, SLOT
 from PySide6.QtDBus import QDBusConnection
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QCursor, QAction
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
-    QMessageBox, QPushButton, QSystemTrayIcon, QToolButton, QTreeWidget,
+    QApplication, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QMenu, QMessageBox, QPushButton, QSystemTrayIcon, QToolButton, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -246,9 +253,11 @@ class Tracker(QWidget):
             return
         if self.window and self.window.isVisible():
             self.window.close()
-        else:
-            self.window = JobsWindow(self)
+        elif not self.window or time.monotonic() - self.window.closed_at > 0.3:
+            # the grace period keeps a tray click from closing (focus loss) and instantly reopening
+            self.window = JobsWindow(self, QCursor.pos())
             self.window.show()
+            self.window.activateWindow()
 
     def refresh_tray(self):
         if not self.active:
@@ -307,16 +316,35 @@ class Tracker(QWidget):
         dlg.exec()
 
 
-class JobsWindow(QWidget):
-    def __init__(self, tracker):
-        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
+class JobsWindow(QFrame):
+    """Applet-style popup: frameless, anchored to the tray click, closes on focus loss."""
+
+    def __init__(self, tracker, anchor):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle("Time Tracker")
+        self.setFrameStyle(QFrame.Shape.StyledPanel | QFrame.Shadow.Raised)
         self.t = tracker
+        self.closed_at = 0.0
         self.outer = QVBoxLayout(self)
         self.body = None
         self.time_labels = {}
         self.rebuild()
-        self.move(QCursor.pos() - self.rect().center())
+        # clamp into the work area; the panel is excluded, so it sits flush beside it
+        avail = (QApplication.screenAt(anchor) or QApplication.primaryScreen()).availableGeometry()
+        x = min(max(anchor.x() - self.width() // 2, avail.left() + 4), avail.right() - self.width() - 4)
+        y = min(max(anchor.y() - self.height() // 2, avail.top() + 4), avail.bottom() - self.height() - 4)
+        self.move(x, y)
+
+    def changeEvent(self, event):
+        if (event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow()
+                and QApplication.activeModalWidget() is None):
+            self.close()
+        super().changeEvent(event)
+
+    def closeEvent(self, event):
+        self.closed_at = time.monotonic()
+        super().closeEvent(event)
 
     def rebuild(self):
         if self.body:
