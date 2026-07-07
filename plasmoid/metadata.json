@@ -1,0 +1,21 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "mail.ktdstudio@gmail.com",
+                "Name": "MrFrederic"
+            }
+        ],
+        "Category": "Utilities",
+        "Description": "Track time spent on ad-hoc jobs",
+        "Icon": "chronometer",
+        "Id": "org.mrfrederic.timetracker",
+        "License": "MIT",
+        "Name": "Time Tracker",
+        "Version": "2.0.0",
+        "Website": "https://github.com/MrFrederic/kde-time-tracker"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationAreaCategory": "ApplicationStatus"
+}

@@ -3,14 +3,21 @@
 set -e
 cd "$(dirname "$0")"
 
-BIN="$HOME/.local/bin/kde-time-tracker"
-DESKTOP="$HOME/.local/share/applications/kde-time-tracker.desktop"
+DAEMON_BIN="$HOME/.local/bin/kde-time-tracker-daemon"
 AUTOSTART="$HOME/.config/autostart/kde-time-tracker.desktop"
+PLASMOID_ID="org.mrfrederic.timetracker"
+
+# v1 (standalone tray app) leftovers
+OLD_BIN="$HOME/.local/bin/kde-time-tracker"
+OLD_DESKTOP="$HOME/.local/share/applications/kde-time-tracker.desktop"
 
 if [[ "$1" == "--uninstall" ]]; then
-    pkill -f "$BIN" 2>/dev/null || true
-    rm -f "$BIN" "$DESKTOP" "$AUTOSTART"
+    pkill -f "$DAEMON_BIN" 2>/dev/null || true
+    pkill -f "$OLD_BIN" 2>/dev/null || true
+    kpackagetool6 -t Plasma/Applet -r "$PLASMOID_ID" 2>/dev/null || true
+    rm -f "$DAEMON_BIN" "$AUTOSTART" "$OLD_BIN" "$OLD_DESKTOP"
     echo "Uninstalled. Your data is kept in ~/.local/share/kde-time-tracker/ — delete it manually if unwanted."
+    echo "Restart plasmashell (log out/in, or: systemctl --user restart plasma-plasmashell) to drop the widget."
     exit 0
 fi
 
@@ -19,23 +26,34 @@ python -c "import PySide6" 2>/dev/null || {
     exit 1
 }
 
-install -Dm755 time_tracker.py "$BIN"
+# clean up v1 if present
+pkill -f "$OLD_BIN" 2>/dev/null || true
+rm -f "$OLD_BIN" "$OLD_DESKTOP"
 
-mkdir -p "$(dirname "$DESKTOP")" "$(dirname "$AUTOSTART")"
-cat > "$DESKTOP" <<EOF
+install -Dm755 timetrackerd.py "$DAEMON_BIN"
+
+mkdir -p "$(dirname "$AUTOSTART")"
+cat > "$AUTOSTART" <<EOF
 [Desktop Entry]
 Type=Application
-Name=KDE Time Tracker
-Comment=Track time spent on ad-hoc jobs from the system tray
-Exec=$BIN
+Name=KDE Time Tracker daemon
+Comment=Backend for the Time Tracker Plasma widget
+Exec=$DAEMON_BIN
 Icon=chronometer
-Categories=Utility;
+NoDisplay=true
 EOF
-cp "$DESKTOP" "$AUTOSTART"
 
-# restart if already running, so updates take effect
-pkill -f "$BIN" 2>/dev/null && sleep 1 || true
-nohup "$BIN" >/dev/null 2>&1 &
+kpackagetool6 -t Plasma/Applet -u plasmoid 2>/dev/null \
+    || kpackagetool6 -t Plasma/Applet -i plasmoid
 
-echo "Installed and running — look for the stopwatch icon in your system tray."
-echo "It will auto-start on login. To update later:  git pull && ./install.sh"
+# restart daemon so updates take effect
+pkill -f "$DAEMON_BIN" 2>/dev/null && sleep 1 || true
+nohup "$DAEMON_BIN" >/dev/null 2>&1 &
+
+# plasmashell only picks up new/updated widgets after a restart
+echo "Restarting plasmashell to load the widget (your desktop will blink briefly)..."
+systemctl --user restart plasma-plasmashell.service
+
+echo "Installed — the Time Tracker widget is in your system tray."
+echo "If it's hidden, click the tray's arrow or enable it under System Tray Settings > Entries."
+echo "To update later:  git pull && ./install.sh"
